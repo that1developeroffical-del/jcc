@@ -152,18 +152,53 @@ llvm::Value* CodeGenerator::GenerateBinaryOperation(BinaryOperationNode* Node) {
             }
         }
     }
+    if (Node->Operation == "&&" || Node->Operation == "||") {
+        bool IsAnd{Node->Operation == "&&"};
+        llvm::Type* Integer32Type{llvm::Type::getInt32Ty(Context)};
+        llvm::Value* Left{Generate(Node->Left.get())};
+        if (Left->getType() != Integer32Type) {
+            throw std::runtime_error("left operand of '" + Node->Operation + "' does not evaluate to 'int'\nnote: 'int' is always i32 in LLVM IR\nreason: this is not implementation-defined, it is required by the standard");
+        }
+        llvm::Value* LHSBoolean{Builder.CreateICmpNE(Left, Builder.getInt32(0), IsAnd ? "and_lhs" : "or_lhs")};
+        llvm::Function* TheFunction{Builder.GetInsertBlock()->getParent()};
+        llvm::BasicBlock* StartBlock{Builder.GetInsertBlock()};
+        llvm::BasicBlock* RHSBlock{llvm::BasicBlock::Create(Context, IsAnd ? "and_rhs" : "or_rhs", TheFunction)};
+        llvm::BasicBlock* MergeBlock{llvm::BasicBlock::Create(Context, IsAnd ? "and_merge" : "or_merge", TheFunction)};
+
+        if (IsAnd) {
+            Builder.CreateCondBr(LHSBoolean, RHSBlock, MergeBlock);
+        } else {
+            Builder.CreateCondBr(LHSBoolean, MergeBlock, RHSBlock);
+        }
+
+        Builder.SetInsertPoint(RHSBlock);
+        llvm::Value* Right{Generate(Node->Right.get())};
+        if (Right->getType() != Integer32Type) {
+            throw std::runtime_error("right operand of '" + Node->Operation + "' does not evaluate to 'int'\nnote: 'int' is always i32 in LLVM IR\nreason: this is not implementation-defined, it is required by the standard");
+        }
+        llvm::Value* RHSBoolean{Builder.CreateICmpNE(Right, Builder.getInt32(0), IsAnd ? "and_rhs_val" : "or_rhs_val")};
+        llvm::Value* RHSInteger32{Builder.CreateZExt(RHSBoolean, Integer32Type, IsAnd ? "and_rhs_i32" : "or_rhs_i32")};
+        llvm::BasicBlock* RHSEndBlock{Builder.GetInsertBlock()};
+        Builder.CreateBr(MergeBlock);
+        Builder.SetInsertPoint(MergeBlock);
+        llvm::PHINode* Phi{Builder.CreatePHI(Integer32Type, 2, IsAnd ? "andtmp" : "ortmp")};
+        Phi->addIncoming(Builder.getInt32(IsAnd ? 0 : 1), StartBlock);
+        Phi->addIncoming(RHSInteger32, RHSEndBlock);
+        return Phi;
+    }
+    llvm::Type* Integer32Type{llvm::Type::getInt32Ty(Context)};
     if (dynamic_cast<NullNode*>(Node->Right.get())) {
         llvm::Value* Left{Generate(Node->Left.get())};
         llvm::Value* Right{llvm::Constant::getNullValue(Left->getType())};
-        if (Node->Operation == "==") return Builder.CreateICmpEQ(Left, Right, "eqtmp");
-        if (Node->Operation == "!=") return Builder.CreateICmpNE(Left, Right, "netmp");
+        if (Node->Operation == "==") return Builder.CreateZExt(Builder.CreateICmpEQ(Left, Right, "eqtmp"), Integer32Type, "eqi32");
+        if (Node->Operation == "!=") return Builder.CreateZExt(Builder.CreateICmpNE(Left, Right, "netmp"), Integer32Type, "nei32");
         throw std::runtime_error("right hand nil comparison must be '==' or '!='");
     }
     if (dynamic_cast<NullNode*>(Node->Left.get())) {
         llvm::Value* Right{Generate(Node->Right.get())};
         llvm::Value* Left{llvm::Constant::getNullValue(Right->getType())};
-        if (Node->Operation == "==") return Builder.CreateICmpEQ(Left, Right, "eqtmp");
-        if (Node->Operation == "!=") return Builder.CreateICmpNE(Left, Right, "netmp");
+        if (Node->Operation == "==") return Builder.CreateZExt(Builder.CreateICmpEQ(Left, Right, "eqtmp"), Integer32Type, "eqi32");
+        if (Node->Operation == "!=") return Builder.CreateZExt(Builder.CreateICmpNE(Left, Right, "netmp"), Integer32Type, "nei32");
         throw std::runtime_error("left hand nil comparison must be '==' or '!='");
     }
     llvm::Value* Left{Generate(Node->Left.get())};
@@ -175,37 +210,41 @@ llvm::Value* CodeGenerator::GenerateBinaryOperation(BinaryOperationNode* Node) {
     if (Node->Operation == "-") return Builder.CreateSub(Left, Right, "subtmp");
     if (Node->Operation == "*") return Builder.CreateMul(Left, Right, "multmp");
     if (Node->Operation == "/") return Builder.CreateSDiv(Left, Right, "divtmp");
-    if (Node->Operation == "==") return Builder.CreateICmpEQ(Left, Right, "eqtmp");
-    if (Node->Operation == "!=") return Builder.CreateICmpNE(Left, Right, "netmp");
-    if (Node->Operation == "<")  return Builder.CreateICmpSLT(Left, Right, "lttmp");
-    if (Node->Operation == ">")  return Builder.CreateICmpSGT(Left, Right, "gttmp");
-    if (Node->Operation == "<=") return Builder.CreateICmpSLE(Left, Right, "letmp");
-    if (Node->Operation == ">=") return Builder.CreateICmpSGE(Left, Right, "getmp");
-    if (Node->Operation == "&&") {
-        llvm::Value* LHS{Builder.CreateICmpNE(Left, llvm::ConstantInt::get(Left->getType(), 0), "and_l")};
-        llvm::Value* RHS{Builder.CreateICmpNE(Right, llvm::ConstantInt::get(Right->getType(), 0), "and_r")};
-        return Builder.CreateAnd(LHS, RHS, "andtmp");
-    }
-    if (Node->Operation == "||") {
-        llvm::Value* LHS{Builder.CreateICmpNE(Left, llvm::ConstantInt::get(Left->getType(), 0), "or_l")};
-        llvm::Value* RHS{Builder.CreateICmpNE(Right, llvm::ConstantInt::get(Right->getType(), 0), "or_r")};
-        return Builder.CreateOr(LHS, RHS, "ortmp");
-    }
+    if (Node->Operation == "%")  return Builder.CreateSRem(Left, Right, "remtmp");
+    if (Node->Operation == "&")  return Builder.CreateAnd(Left, Right, "bitandtmp");
+    if (Node->Operation == "|")  return Builder.CreateOr(Left, Right, "bitortmp");
+    if (Node->Operation == "^")  return Builder.CreateXor(Left, Right, "bitxortmp");
+    if (Node->Operation == "<<") return Builder.CreateShl(Left, Right, "shltmp");
+    if (Node->Operation == ">>") return Builder.CreateAShr(Left, Right, "ashrtmp");
+    if (Node->Operation == "==") return Builder.CreateZExt(Builder.CreateICmpEQ(Left, Right, "eqtmp"), Integer32Type, "eqi32");
+    if (Node->Operation == "!=") return Builder.CreateZExt(Builder.CreateICmpNE(Left, Right, "netmp"), Integer32Type, "nei32");
+    if (Node->Operation == "<")  return Builder.CreateZExt(Builder.CreateICmpSLT(Left, Right, "lttmp"), Integer32Type, "lti32");
+    if (Node->Operation == ">")  return Builder.CreateZExt(Builder.CreateICmpSGT(Left, Right, "gttmp"), Integer32Type, "gti32");
+    if (Node->Operation == "<=") return Builder.CreateZExt(Builder.CreateICmpSLE(Left, Right, "letmp"), Integer32Type, "lei32");
+    if (Node->Operation == ">=") return Builder.CreateZExt(Builder.CreateICmpSGE(Left, Right, "getmp"), Integer32Type, "gei32");
     throw std::runtime_error("unknown binary operator: " + Node->Operation);
 }
 
 llvm::Value* CodeGenerator::GenerateUnaryOperation(UnaryOperationNode* Node) {
-    llvm::Value* Operand = Generate(Node->Operand.get());
-    if (Node->Operation == "-") return Builder.CreateNeg(Operand, "negtmp");
+    llvm::Value* Operand{Generate(Node->Operand.get())};
+    llvm::Type* Integer32Type{llvm::Type::getInt32Ty(Context)};
+    if (Node->Operation == "-") {
+        if (!Operand->getType()->isIntegerTy()) {
+            throw std::runtime_error("unary '-' requires an integer operand");
+        }
+        return Builder.CreateNeg(Operand, "negtmp");
+    }
     if (Node->Operation == "!") {
         if (Operand->getType()->isStructTy() && Operand->getType()->getStructName() == "thread") {
             llvm::Value* Active{Builder.CreateExtractValue(Operand, 1, "thread_active")};
-            return Builder.CreateICmpEQ(Active, Builder.getInt8(0), "thread_idle");
+            llvm::Value* IsIdle{Builder.CreateICmpEQ(Active, Builder.getInt8(0), "thread_idle")};
+            return Builder.CreateZExt(IsIdle, Integer32Type, "thread_idle_i32");
         }
-        if (Operand->getType()->isIntegerTy(32)) {
-            return Builder.CreateICmpEQ(Operand, llvm::ConstantInt::get(Operand->getType(), 0), "nottmp");
+        if (Operand->getType() != Integer32Type) {
+            throw std::runtime_error("unary '!' requires 'int' or 'thread'\nnote: 'int' is always i32 in LLVM IR");
         }
-        return Builder.CreateNot(Operand, "nottmp");
+        llvm::Value* IsZero{Builder.CreateICmpEQ(Operand, Builder.getInt32(0), "nottmp")};
+        return Builder.CreateZExt(IsZero, Integer32Type, "noti32");
     }
     throw std::runtime_error("unknown unary operator: " + Node->Operation);
 }
@@ -455,8 +494,13 @@ llvm::Value* CodeGenerator::GenerateAssignment(AssignmentNode* Node) {
         } else {
             auto* Alloca{LookupVariable(Variable->Name)};
             if (!Alloca) throw std::runtime_error("unknown variable: " + Variable->Name);
-            TargetPointer = Alloca;
-            TargetType = Alloca->getAllocatedType();
+            if (NoCopyParameterTypes.count(Variable->Name)) {
+                TargetPointer = Builder.CreateLoad(PointerType, Alloca, Variable->Name + "_ptr");
+                TargetType = NoCopyParameterTypes[Variable->Name];
+            } else {
+                TargetPointer = Alloca;
+                TargetType = Alloca->getAllocatedType();
+            }
         }
         if (ConstNames.count(Variable->Name)) {
             throw std::runtime_error("cannot assign to constant '" + Variable->Name + "'");
@@ -598,10 +642,8 @@ llvm::Value* CodeGenerator::GenerateCall(CallNode* Node) {
                 }
                 if (dynamic_cast<VariableNode*>(Node->Arguments[I].get()) || dynamic_cast<MemberAccessNode*>(Node->Arguments[I].get()) || dynamic_cast<ArrayAccessNode*>(Node->Arguments[I].get())) {
                     LValue SomeLValue{GenerateLValue(Node->Arguments[I].get())};
-                    if (SomeLValue.Type->isArrayTy() || SomeLValue.Type->isStructTy()) {
-                        ArgumentVector.push_back(SomeLValue.Pointer);
-                        continue;
-                    }
+                    ArgumentVector.push_back(SomeLValue.Pointer);
+                    continue;
                 }
             }
             llvm::Value* Argument{GenerateTyped(Node->Arguments[I].get(), ParameterType)};

@@ -1,5 +1,6 @@
 // code_generator.cpp
 #include "code_generator.hpp"
+#include <typeinfo>
 
 llvm::AllocaInst* CodeGenerator::LookupVariable(const std::string& Name) {
     for (auto It{ScopeStack.rbegin()}; It != ScopeStack.rend(); ++It) {
@@ -299,10 +300,16 @@ llvm::Value* CodeGenerator::GenerateTyped(ASTNode* Node, llvm::Type* Expected) {
     }
     llvm::Value* Value{Generate(Node)};
     if (Value->getType() != Expected) {
+        std::string GotString{}, ExpectedString{};
+        llvm::raw_string_ostream GotOS(GotString), ExpectedOS(ExpectedString);
+        Value->getType()->print(GotOS);
+        Expected->print(ExpectedOS);
         if (Value->getType()->isIntegerTy() && Expected->isIntegerTy()) {
             throw std::runtime_error("integer size of initialiser does not match expected type");
         }
-        throw std::runtime_error("initialiser type does not match expected type");
+        std::string Extra{};
+        if (auto* Binary{dynamic_cast<BinaryOperationNode*>(Node)}) Extra = " op='" + Binary->Operation + "'";
+        throw std::runtime_error("initialiser type (" + GotOS.str() + ") does not match expected type (" + ExpectedOS.str() + ") for node: " + typeid(*Node).name() + Extra);
     }
     return Value;
 }

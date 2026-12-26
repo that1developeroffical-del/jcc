@@ -30,6 +30,7 @@ llvm::Value* CodeGenerator::GenerateFunction(FunctionNode* Node) {
     PushScope();
     CurrentFields.clear();
     ArrayParameterTypes.clear();
+    NoCopyParameterTypes.clear();
     auto ArgumentIt{SomeFunction->arg_begin()};
     for (auto& P : Node->Parameters) {
         auto* Parameter{dynamic_cast<ParameterNode*>(P.get())};

@@ -10,6 +10,9 @@ llvm::Value* CodeGenerator::GenerateIf(IfNode* Node) {
     if (ConditionValue->getType()->isIntegerTy(32)) {
         ConditionValue = Builder.CreateICmpNE(ConditionValue, llvm::ConstantInt::get(ConditionValue->getType(), 0), "ifcond");
     }
+    if (!ConditionValue->getType()->isIntegerTy(1)) {
+        throw std::runtime_error("condition must evaluate to 'int' or 'thread'\nnote: 'int' is always i32 in LLVM IR");
+    }
     llvm::BasicBlock* ThenBasicBlock{llvm::BasicBlock::Create(Context, "then", TheFunction)};
     llvm::BasicBlock* MergeBasicBlock{llvm::BasicBlock::Create(Context, "ifcont", TheFunction)};
     llvm::BasicBlock* ElseBasicBlock{Node->ElseBody.empty() ? MergeBasicBlock : llvm::BasicBlock::Create(Context, "else", TheFunction)};
@@ -64,6 +67,9 @@ llvm::Value* CodeGenerator::GenerateFor(ForNode* Node) {
     if (ConditionValue->getType()->isIntegerTy(32)) {
         ConditionValue = Builder.CreateICmpNE(ConditionValue, llvm::ConstantInt::get(ConditionValue->getType(), 0), "forcond");
     }
+    if (!ConditionValue->getType()->isIntegerTy(1)) {
+        throw std::runtime_error("condition must evaluate to 'int' or 'thread'\nnote: 'int' is always i32 in LLVM IR");
+    }
     Builder.CreateCondBr(ConditionValue, BodyBasicBlock, AfterBasicBlock);
     Builder.SetInsertPoint(BodyBasicBlock);
     PushScope();
@@ -91,6 +97,9 @@ llvm::Value* CodeGenerator::GenerateWhile(WhileNode* Node) {
     }
     if (ConditionValue->getType()->isIntegerTy(32)) {
         ConditionValue = Builder.CreateICmpNE(ConditionValue, llvm::ConstantInt::get(ConditionValue->getType(), 0), "whilecond");
+    }
+    if (!ConditionValue->getType()->isIntegerTy(1)) {
+        throw std::runtime_error("condition must evaluate to 'int' or 'thread'\nnote: 'int' is always i32 in LLVM IR");
     }
     Builder.CreateCondBr(ConditionValue, BodyBasicBlock, AfterBasicBlock);
     Builder.SetInsertPoint(BodyBasicBlock);

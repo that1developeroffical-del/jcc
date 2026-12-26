@@ -129,7 +129,7 @@ std::unique_ptr<ASTNode> Parser::ParsePrefix() {
         Advance();
         Consume(TokenType::Operator, ">", "expected '>' after size_cast target type");
         Consume(TokenType::Curl, "(", "expected '(' after size_cast type");
-        auto Value{ParsePrefix()};
+        auto Value{ParseExpression()};
         Consume(TokenType::Curl, ")", "expected ')' after size_cast expression");
         return std::make_unique<SizeCastNode>(TargetType, std::move(Value));
     }
@@ -195,7 +195,7 @@ std::unique_ptr<ASTNode> Parser::ParsePrefix() {
                 }
             } else if (CurrentToken.Type == TokenType::Curl && CurrentToken.Text == "[") {
                 Advance();
-                auto Index{ParsePrefix()};
+                auto Index{ParseExpression()};
                 Consume(TokenType::Curl, "]", "expected ']' after array index");
                 Result = std::make_unique<ArrayAccessNode>(std::move(Result), std::move(Index));
             } else if (CurrentToken.Type == TokenType::Operator && CurrentToken.Text == "@") {
@@ -212,7 +212,7 @@ std::unique_ptr<ASTNode> Parser::ParsePrefix() {
                     std::vector<std::unique_ptr<ASTNode>> Arguments{};
                     if (CurrentToken.Text != ")") {
                         while (true) {
-                            Arguments.push_back(ParsePrefix());
+                            Arguments.push_back(ParseExpression());
                             if (CurrentToken.Type == TokenType::Punctuation && CurrentToken.Text == ",") {
                                 Advance();
                             } else {
@@ -230,7 +230,7 @@ std::unique_ptr<ASTNode> Parser::ParsePrefix() {
                 std::vector<std::unique_ptr<ASTNode>> Arguements{};
                 if (CurrentToken.Type != TokenType::Curl || CurrentToken.Text != ")") {
                     while (true) {
-                        Arguements.push_back(ParsePrefix());
+                        Arguements.push_back(ParseExpression());
                         if (CurrentToken.Type == TokenType::Punctuation && CurrentToken.Text == ",") {
                             Advance();
                         } else {
@@ -261,6 +261,12 @@ std::unique_ptr<ASTNode> Parser::ParsePrefix() {
         Advance();
         auto Operand{ParsePrefix()};
         return std::make_unique<UnaryOperationNode>("!", std::move(Operand));
+    }
+    if (CurrentToken.Type == TokenType::Curl && CurrentToken.Text == "(") {
+        Advance();
+        auto Expression{ParseExpression()};
+        Consume(TokenType::Curl, ")", "expected ')' after expression");
+        return Expression;
     }
     throw std::runtime_error("expected an expression");
 }
@@ -313,7 +319,7 @@ std::unique_ptr<ASTNode> Parser::ParseConstDeclaration(bool IsModDefined, bool I
         std::vector<std::unique_ptr<ASTNode>> Elements{};
         if (CurrentToken.Type != TokenType::Curl || CurrentToken.Text != "}") {
             while (true) {
-                Elements.push_back(ParsePrefix());
+                Elements.push_back(ParseExpression());
                 if (CurrentToken.Type == TokenType::Punctuation && CurrentToken.Text == ",") Advance();
                 else break;
             }
@@ -326,7 +332,7 @@ std::unique_ptr<ASTNode> Parser::ParseConstDeclaration(bool IsModDefined, bool I
         Advance();
         Initialiser = std::make_unique<ArrayInitialiserNode>(Value);
     } else {
-        Initialiser = ParsePrefix();
+        Initialiser = ParseExpression();
     }
 
     Consume(TokenType::Punctuation, ";", "expected ';' after const declaration");
@@ -342,6 +348,7 @@ std::unique_ptr<ASTNode> Parser::ParseVariableDeclaration(bool Exported) {
     if (CurrentToken.Type != TokenType::Type && CurrentToken.Type != TokenType::Identifier) {
         throw std::runtime_error("expected type");
     }
+    bool IsUserType{CurrentToken.Type == TokenType::Identifier};
     std::string TypeName{ParseTypeName()};
 
     std::string VariableName{CurrentToken.Text};
@@ -361,12 +368,12 @@ std::unique_ptr<ASTNode> Parser::ParseVariableDeclaration(bool Exported) {
 
     Consume(TokenType::Operator, "expected '<-' (initialise operator)");
 
-    if (CurrentToken.Type == TokenType::Curl && CurrentToken.Text == "(") {
+    if (IsUserType && CurrentToken.Type == TokenType::Curl && CurrentToken.Text == "(") {
         Advance();
         std::vector<std::unique_ptr<ASTNode>> Arguments{};
         if (CurrentToken.Text != ")") {
             while (true) {
-                Arguments.push_back(ParsePrefix());
+                Arguments.push_back(ParseExpression());
                 if (CurrentToken.Type == TokenType::Punctuation && CurrentToken.Text == ",") {
                     Advance();
                 } else {
@@ -387,7 +394,7 @@ std::unique_ptr<ASTNode> Parser::ParseVariableDeclaration(bool Exported) {
 
         if (CurrentToken.Type != TokenType::Curl || CurrentToken.Text != "}") {
             while (true) {
-                Elements.push_back(ParsePrefix());
+                Elements.push_back(ParseExpression());
                 if (CurrentToken.Type == TokenType::Punctuation && CurrentToken.Text == ",") {
                     Advance();
                 } else {
@@ -403,18 +410,18 @@ std::unique_ptr<ASTNode> Parser::ParseVariableDeclaration(bool Exported) {
         } else {
             Initialise = std::make_unique<ArrayInitialiserNode>(std::move(Elements));
         }
-    } else if (CurrentToken.Type == TokenType::Curl && CurrentToken.Text == "(") {
+    } else if (IsUserType && CurrentToken.Type == TokenType::Curl && CurrentToken.Text == "(") {
         Advance();
         std::vector<std::unique_ptr<ASTNode>> Arguments{};
         while (CurrentToken.Type != TokenType::Curl || CurrentToken.Text != ")") {
-            Arguments.push_back(ParsePrefix());
+            Arguments.push_back(ParseExpression());
             if (CurrentToken.Text == ",") Advance();
             else break;
         }
         Consume(TokenType::Curl, ")", "expected ')'");
         Initialise = std::make_unique<ConstructorNode>(std::move(Arguments));
     } else {
-        Initialise = ParsePrefix();
+        Initialise = ParseExpression();
     }
     
     Consume(TokenType::Punctuation, "expected ';'");
@@ -519,7 +526,7 @@ std::unique_ptr<ASTNode> Parser::ParseFor() {
         Body.push_back(ParseStatement(false));
     }
     Consume(TokenType::Curl, "}", "expected '}' to close for body");
-    auto Increment{std::make_unique<AssignmentNode>(std::make_unique<VariableNode>(CounterName), std::make_unique<BinaryOperationNode>("+", std::make_unique<VariableNode>(CounterName), std::make_unique<NumberNode>(1, false)))};
+    auto Increment{std::make_unique<AssignmentNode>(std::make_unique<VariableNode>(IncrementName), std::move(IncrementValue))};
     return std::make_unique<ForNode>(DeclaresCounter, CounterName, CounterType, std::move(InitialValue), std::move(Condition), std::move(Increment), std::move(Body));
 }
 
@@ -1063,7 +1070,7 @@ std::unique_ptr<ASTNode> Parser::ParseStream() {
             Advance();
             Segments.push_back(std::make_unique<FlushNode>());
         } else {
-            Segments.push_back(ParsePrefix());
+            Segments.push_back(ParseExpression());
         }
     }
     Consume(TokenType::Punctuation, ";", "expected ';' after stream statement");

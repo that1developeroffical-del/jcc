@@ -169,7 +169,7 @@ public:
 				}
 			} else if (auto* Structure{dynamic_cast<StructNode*>(Node.get())}) {
 				if (!Structure->TypeParameters.empty() || !Structure->ValueParameters.empty()) {
-					IsExported = Class->IsExported;
+					IsExported = Structure->IsExported;
 				} else {
 					Structure->Name = Mangle(ModuleName, Class->Name);
 				}
@@ -229,7 +229,7 @@ int main(int argc, char** argv) {
 	}
 
 	if (std::string_view(argv[1]) == "--version") {
-		std::cout << "jc2y v0.5.3 alpha" << std::endl;
+		std::cout << "jc2y v0.5.3.1 alpha" << std::endl;
 		return 0;
 	}
 
@@ -239,6 +239,7 @@ int main(int argc, char** argv) {
 	std::string ModulePath{std::filesystem::path(InputFile).parent_path().string()};
 	std::string TargetTriple{};
 	std::string LinkerScript{};
+	std::string BootFile{};
 	if (ModulePath.empty()) ModulePath = ".";
 	for (int I{2}; I < argc; ++I) {
 		std::string Argument{argv[I]};
@@ -262,6 +263,8 @@ int main(int argc, char** argv) {
 			TargetTriple = argv[++I];
 		} else if (Argument == "--linker-script" && I + 1 < argc) {
 			LinkerScript = argv[++I];
+		} else if (Argument == "--boot" && I + 1 < argc) {
+			BootFile = argv[++I];
 		}
 	}
 
@@ -320,9 +323,11 @@ int main(int argc, char** argv) {
 	std::string Command{};
 	
 	if (Freestanding) {
-		Command = Linker + " " + TemporaryIR + " -o " + OutputFile + " -O3 -ffreestanding -nostdlib";
+		Command = Linker + " -O3 -ffreestanding -nostdlib -mgeneral-regs-only -mno-unaligned-access";
 		if (!TargetTriple.empty()) Command += " --target=" + TargetTriple + " -fuse-ld=lld";
 		if (!LinkerScript.empty()) Command += " -Wl,-T," + LinkerScript;
+		if (!BootFile.empty()) Command += " " + BootFile;
+		Command += " " + TemporaryIR + " -o " + OutputFile;
 	} else {
 		Command = Linker + " " + TemporaryIR + " " + RuntimePath + " -o " + OutputFile + " -O3 -flto";
 	}

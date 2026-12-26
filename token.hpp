@@ -91,6 +91,7 @@ const std::string OperatorList[] {
     "&&",
     "||",
     "&",
+    "%",
     "|",
     "<-",
     "~",
