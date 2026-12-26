@@ -1,0 +1,149 @@
+#include "../code_generator.hpp"
+
+llvm::Value* CodeGenerator::GenerateIf(IfNode* Node) {
+    llvm::Function* TheFunction{Builder.GetInsertBlock()->getParent()};
+    llvm::Value* ConditionValue{Generate(Node->Condition.get())};
+    if (ConditionValue->getType()->isStructTy() && ConditionValue->getType()->getStructName() == "thread") {
+        llvm::Value* Active{Builder.CreateExtractValue(ConditionValue, 1, "thread_running")};
+        ConditionValue = Builder.CreateICmpNE(Active, Builder.getInt8(0), "thread_running");
+    }
+    if (ConditionValue->getType()->isIntegerTy(32)) {
+        ConditionValue = Builder.CreateICmpNE(ConditionValue, llvm::ConstantInt::get(ConditionValue->getType(), 0), "ifcond");
+    }
+    llvm::BasicBlock* ThenBasicBlock{llvm::BasicBlock::Create(Context, "then", TheFunction)};
+    llvm::BasicBlock* MergeBasicBlock{llvm::BasicBlock::Create(Context, "ifcont", TheFunction)};
+    llvm::BasicBlock* ElseBasicBlock{Node->ElseBody.empty() ? MergeBasicBlock : llvm::BasicBlock::Create(Context, "else", TheFunction)};
+    Builder.CreateCondBr(ConditionValue, ThenBasicBlock, ElseBasicBlock);
+    auto SavedThenScope{ScopeStack};
+    Builder.SetInsertPoint(ThenBasicBlock);
+    PushScope();
+    for (auto& STMT : Node->ThenBody) Generate(STMT.get());
+    PopScope();
+    if (!Builder.GetInsertBlock()->hasTerminator()) {
+        Builder.CreateBr(MergeBasicBlock);
+    } else {
+        ScopeStack = SavedThenScope;
+    }
+    if (!Node->ElseBody.empty()) {
+        auto SavedElseScope{ScopeStack};
+        Builder.SetInsertPoint(ElseBasicBlock);
+        PushScope();
+        for (auto& STMT : Node->ElseBody) Generate(STMT.get());
+        PopScope();
+        if (!Builder.GetInsertBlock()->hasTerminator()) {
+            Builder.CreateBr(MergeBasicBlock);
+        } else {
+            ScopeStack = SavedElseScope;
+        }
+    }
+    Builder.SetInsertPoint(MergeBasicBlock);
+    return nullptr;
+}
+
+llvm::Value* CodeGenerator::GenerateFor(ForNode* Node) {
+    llvm::Function* TheFunction{Builder.GetInsertBlock()->getParent()};
+    if (Node->DeclaresCounter) {
+        llvm::Type* CounterType{GetLLVMType(Node->CounterType, 0, false)};
+        llvm::AllocaInst* CounterAlloca{Builder.CreateAlloca(CounterType, nullptr, Node->CounterName)};
+        DeclareVariable(Node->CounterName, CounterAlloca);
+        llvm::Value* InitialValue{Generate(Node->InitialValue.get())};
+        Builder.CreateStore(InitialValue, CounterAlloca);
+    } else {
+        auto* CounterAlloca{LookupVariable(Node->CounterName)};
+        if (!CounterAlloca) throw std::runtime_error("unknown counter: " + Node->CounterName);
+        llvm::Value* InitialValue{Generate(Node->InitialValue.get())};
+        Builder.CreateStore(InitialValue, CounterAlloca);
+    }
+    llvm::BasicBlock* LoopBasicBlock{llvm::BasicBlock::Create(Context, "for_cond", TheFunction)};
+    llvm::BasicBlock* BodyBasicBlock{llvm::BasicBlock::Create(Context, "for_body", TheFunction)};
+    llvm::BasicBlock* IncrementBasicBlock{llvm::BasicBlock::Create(Context, "for_inc", TheFunction)};
+    llvm::BasicBlock* AfterBasicBlock{llvm::BasicBlock::Create(Context, "for_end", TheFunction)};
+    Builder.CreateBr(LoopBasicBlock);
+    Builder.SetInsertPoint(LoopBasicBlock);
+    llvm::Value* ConditionValue{Generate(Node->Condition.get())};
+    if (ConditionValue->getType()->isIntegerTy(32)) {
+        ConditionValue = Builder.CreateICmpNE(ConditionValue, llvm::ConstantInt::get(ConditionValue->getType(), 0), "forcond");
+    }
+    Builder.CreateCondBr(ConditionValue, BodyBasicBlock, AfterBasicBlock);
+    Builder.SetInsertPoint(BodyBasicBlock);
+    PushScope();
+    for (auto& STMT : Node->Body) Generate(STMT.get());
+    PopScope();
+    if (!Builder.GetInsertBlock()->hasTerminator()) Builder.CreateBr(IncrementBasicBlock);
+    Builder.SetInsertPoint(IncrementBasicBlock);
+    Generate(Node->Increment.get());
+    Builder.CreateBr(LoopBasicBlock);
+    Builder.SetInsertPoint(AfterBasicBlock);
+    return nullptr;
+}
+
+llvm::Value* CodeGenerator::GenerateWhile(WhileNode* Node) {
+    llvm::Function* TheFunction{Builder.GetInsertBlock()->getParent()};
+    llvm::BasicBlock* LoopBasicBlock{llvm::BasicBlock::Create(Context, "while", TheFunction)};
+    llvm::BasicBlock* BodyBasicBlock{llvm::BasicBlock::Create(Context, "while_body", TheFunction)};
+    llvm::BasicBlock* AfterBasicBlock{llvm::BasicBlock::Create(Context, "after_while", TheFunction)};
+    Builder.CreateBr(LoopBasicBlock);
+    Builder.SetInsertPoint(LoopBasicBlock);
+    llvm::Value* ConditionValue{Generate(Node->Condition.get())};
+    if (ConditionValue->getType()->isStructTy() && ConditionValue->getType()->getStructName() == "thread") {
+        llvm::Value* Active{Builder.CreateExtractValue(ConditionValue, 1, "thread_running")};
+        ConditionValue = Builder.CreateICmpNE(Active, Builder.getInt8(0), "thread_running");
+    }
+    if (ConditionValue->getType()->isIntegerTy(32)) {
+        ConditionValue = Builder.CreateICmpNE(ConditionValue, llvm::ConstantInt::get(ConditionValue->getType(), 0), "whilecond");
+    }
+    Builder.CreateCondBr(ConditionValue, BodyBasicBlock, AfterBasicBlock);
+    Builder.SetInsertPoint(BodyBasicBlock);
+    PushScope();
+    for (auto& STMT : Node->Body) Generate(STMT.get());
+    PopScope();
+    if (!Builder.GetInsertBlock()->hasTerminator()) Builder.CreateBr(LoopBasicBlock);
+    Builder.SetInsertPoint(AfterBasicBlock);
+    return nullptr;
+}
+
+llvm::Value* CodeGenerator::GenerateReturn(ReturnNode* Node) {
+    if (Node->Value) {
+        llvm::Type* ExpectedType{Builder.GetInsertBlock()->getParent()->getReturnType()};
+        if (ExpectedType->isVoidTy()) return Builder.CreateRetVoid();
+        llvm::Value* ReturnValue{GenerateTyped(Node->Value.get(), ExpectedType)};
+        return Builder.CreateRet(ReturnValue);
+    }
+    return Builder.CreateRetVoid();
+}
+
+llvm::Value* CodeGenerator::GenerateReturnVal(ReturnValNode* Node) {
+    llvm::Value* Value{Generate(Node->Value.get())};
+    llvm::Type* Expected{Builder.GetInsertBlock()->getParent()->getReturnType()};
+    if (Expected->isVoidTy()) return Builder.CreateRetVoid();
+    if (Value->getType() != Expected && Value->getType()->isIntegerTy() && Expected->isIntegerTy()) {
+        throw std::runtime_error("integer size of returnval expression does not match function return type\nnote: if this is int, uint32_t is expected");
+    }
+    std::set<std::string> Referenced{};
+    CollectVariables(Node->Value.get(), Referenced);
+    for (const auto& Name : Referenced) {
+        for (auto It{ScopeStack.rbegin()}; It != ScopeStack.rend(); ++It) {
+            auto Found{It->find(Name)};
+            if (Found != It->end()) {
+                llvm::AllocaInst* Alloca{Found->second};
+                llvm::Type* Type{Alloca->getAllocatedType()};
+                if (Type->isStructTy()) {
+                    std::string ClassName{Type->getStructName().str()};
+                    if (Destructors.count(ClassName)) {
+                        Builder.CreateCall(Destructors[ClassName], {Alloca});
+                    }
+                }
+                It->erase(Found);
+                break;
+            }
+        }
+    }
+    return Builder.CreateRet(Value);
+}
+
+llvm::Value* CodeGenerator::GenerateBlock(BlockNode* Node) {
+    PushScope();
+    for (auto& STMT : Node->Body) Generate(STMT.get());
+    PopScope();
+    return nullptr;
+}
