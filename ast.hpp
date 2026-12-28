@@ -221,8 +221,9 @@ public:
     size_t ArrayBound{};
     bool IsMax{};
     bool IsNoCopy{};
+    bool IsConst{};
 
-    ParameterNode(std::string Type, std::string Name, size_t Bound, bool Max, bool NoCopy) : TypeName(Type), ParameterName(Name), ArrayBound(Bound), IsMax(Max), IsNoCopy(NoCopy) {}
+    ParameterNode(std::string Type, std::string Name, size_t Bound, bool Max, bool NoCopy, bool Const = false) : TypeName(Type), ParameterName(Name), ArrayBound(Bound), IsMax(Max), IsNoCopy(NoCopy), IsConst(Const) {}
 };
 
 class FunctionNode : public ASTNode {

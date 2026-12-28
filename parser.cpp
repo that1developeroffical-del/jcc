@@ -580,10 +580,25 @@ std::unique_ptr<ASTNode> Parser::ParseFunction(bool Exported, std::vector<std::s
     } else if (CurrentToken.Text != ")") {
         bool IsMax{false};
         bool IsNoCopy{false};
+        bool IsConst{false};
+        bool IsDefault{false};
         while (true) {
             if (IsMax) IsMax = false;
             if (IsNoCopy) IsNoCopy = false;
+            if (IsConst) IsConst = false;
+            if (IsDefault) IsDefault = false;
+            if (CurrentToken.Type == TokenType::Keyword && CurrentToken.Text == "default") {
+                IsDefault = true;
+                Advance();
+            }
+            if (CurrentToken.Type == TokenType::Keyword && CurrentToken.Text == "const") {
+                if (IsDefault) throw std::runtime_error("'default' cannot be combined with 'const'");
+                IsConst = true;
+                Advance();
+                if (CurrentToken.Type != TokenType::Keyword || CurrentToken.Text != "nocopy") throw std::runtime_error("'const' as a parameter qualifier must be followed by 'nocopy' to promote a read only reference 'const nocopy'");
+            }
             if (CurrentToken.Type == TokenType::Keyword && CurrentToken.Text == "nocopy") {
+                if (IsDefault) throw std::runtime_error("'default' cannot be combined with 'nocopy'");
                 IsNoCopy = true;
                 Advance();
             }
@@ -613,7 +628,7 @@ std::unique_ptr<ASTNode> Parser::ParseFunction(bool Exported, std::vector<std::s
                 Consume(TokenType::Curl, "]", "expected ']' in array parameter");
             }
 
-            Parameters.push_back(std::make_unique<ParameterNode>(ParameterType, ParameterName, ArrayBound, IsMax, IsNoCopy));
+            Parameters.push_back(std::make_unique<ParameterNode>(ParameterType, ParameterName, ArrayBound, IsMax, IsNoCopy, IsConst));
 
             if (CurrentToken.Type == TokenType::Punctuation && CurrentToken.Text == ",") {
                 Advance();

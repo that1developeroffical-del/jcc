@@ -523,6 +523,11 @@ llvm::Value* CodeGenerator::GenerateAssignment(AssignmentNode* Node) {
             FieldIndex++;
         }
         if (!Found) throw std::runtime_error("unknown field: " + Member->FieldName);
+        if (auto* BaseVariable{dynamic_cast<VariableNode*>(Member->Object.get())}) {
+            if (ConstNames.count(BaseVariable->Name)) {
+                throw std::runtime_error("cannot modify field of 'const'" + BaseVariable->Name + "'");
+            }
+        }
         llvm::Type* FieldType{StructureType->getElementType(FieldIndex)};
         llvm::Value* Value{GenerateTyped(Node->Value.get(), FieldType)};
         if (Value->getType() != FieldType) {
@@ -547,6 +552,11 @@ llvm::Value* CodeGenerator::GenerateAssignment(AssignmentNode* Node) {
                 Builder.CreateStore(Value, ElementPointer);
             }
             return nullptr;
+        }
+        if (auto* BaseVariable{dynamic_cast<VariableNode*>(ArrayAccess->Object.get())}) {
+            if (ConstNames.count(BaseVariable->Name)) {
+                throw std::runtime_error("cannot modify field of 'const'" + BaseVariable->Name + "'");
+            }
         }
         llvm::Value* Size{Builder.getInt32(ArrayType->getArrayNumElements())};
         llvm::Value* InBounds{Builder.CreateICmpULT(Index, Size, "inbounds")};
@@ -633,6 +643,12 @@ llvm::Value* CodeGenerator::GenerateCall(CallNode* Node) {
     if (Callee) {
         std::vector<llvm::Value*> ArgumentVector{};
         for (size_t I{0}; I < Node->Arguments.size(); I++) {
+            if (auto* VariableArgument{dynamic_cast<VariableNode*>(Node->Arguments[I].get())}) {
+                bool ExpectsMutableNoCopy{MutableNoCopyParameters.count(Callee->getName().str()) && I < MutableNoCopyParameters[Callee->getName().str()].size() && MutableNoCopyParameters[Callee->getName().str()][I]};
+                if (ExpectsMutableNoCopy && ConstNames.count(VariableArgument->Name)) {
+                    throw std::runtime_error("cannot pass 'const' variable '" + VariableArgument->Name + "' as a mutable 'nocopy' argument\nnote: use 'const nocopy' which substitutes the variables as a read only reference");
+                }
+            }
             llvm::Type* ParameterType{Callee->getFunctionType()->getParamType(I)};
             if (ParameterType->isPointerTy()) {
                 if (dynamic_cast<StringNode*>(Node->Arguments[I].get())) {

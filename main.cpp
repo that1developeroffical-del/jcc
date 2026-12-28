@@ -229,7 +229,7 @@ int main(int argc, char** argv) {
 	}
 
 	if (std::string_view(argv[1]) == "--version") {
-		std::cout << "jc2y v0.5.3.1 alpha" << std::endl;
+		std::cout << "jc2y v0.5.3.2 alpha" << std::endl;
 		return 0;
 	}
 

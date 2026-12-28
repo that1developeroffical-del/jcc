@@ -7,6 +7,7 @@ llvm::Value* CodeGenerator::GenerateFunction(FunctionNode* Node) {
     }
     llvm::Type* ReturnType{GetLLVMType(Node->ReturnType, 0, false)};
     std::vector<llvm::Type*> ParameterTypes{};
+    std::vector<uint8_t> MutableNoCopyFlags{};
     for (auto& P : Node->Parameters) {
         auto* Parameter{dynamic_cast<ParameterNode*>(P.get())};
         std::string EffectiveType{Parameter->TypeName};
@@ -16,11 +17,13 @@ llvm::Value* CodeGenerator::GenerateFunction(FunctionNode* Node) {
         if (NamedStructs.count(EffectiveType) && !Parameter->IsNoCopy) {
             throw std::runtime_error("parameter '" + Parameter->ParameterName + "' of class / struct type must be marked 'nocopy'");
         }
+        MutableNoCopyFlags.push_back(static_cast<uint8_t>(Parameter->IsNoCopy && !Parameter->IsConst));
         if (Parameter->IsNoCopy && Parameter->ArrayBound == 0) {
             ParameterTypes.push_back(PointerType);
         } else {
             ParameterTypes.push_back(GetLLVMType(Parameter->TypeName, Parameter->ArrayBound, true));
         }
+        MutableNoCopyParameters[Node->Name] = MutableNoCopyFlags;
     }
     llvm::FunctionType* SomeFunctionType{llvm::FunctionType::get(ReturnType, ParameterTypes, false)};
     llvm::Function* SomeFunction{llvm::Function::Create(SomeFunctionType, llvm::Function::ExternalLinkage, Node->Name, Module.get())};
@@ -31,9 +34,14 @@ llvm::Value* CodeGenerator::GenerateFunction(FunctionNode* Node) {
     CurrentFields.clear();
     ArrayParameterTypes.clear();
     NoCopyParameterTypes.clear();
+    std::vector<std::string> ConstParameters{};
     auto ArgumentIt{SomeFunction->arg_begin()};
     for (auto& P : Node->Parameters) {
         auto* Parameter{dynamic_cast<ParameterNode*>(P.get())};
+        if (Parameter->IsConst) {
+            ConstNames.insert(Parameter->ParameterName);
+            ConstParameters.push_back(Parameter->ParameterName);
+        }
         if (Parameter->ArrayBound > 0) {
             ArrayParameterTypes[Parameter->ParameterName] = GetLLVMType(Parameter->TypeName, Parameter->ArrayBound, false);
             ArgumentIt->setName(Parameter->ParameterName);
@@ -57,6 +65,7 @@ llvm::Value* CodeGenerator::GenerateFunction(FunctionNode* Node) {
     for (auto& Contract : Node->PreConditions) EmitContractCheck(Contract.get());
     for (auto& STMT : Node->Body) Generate(STMT.get());
     PopScope();
+    for (const auto& ConstParameter : ConstParameters) ConstNames.erase(ConstParameter);
     for (auto& Contract : Node->PostConditions) EmitContractCheck(Contract.get());
     for (auto& BB : *SomeFunction) {
         if (!BB.hasTerminator()) {

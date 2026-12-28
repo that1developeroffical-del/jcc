@@ -35,6 +35,7 @@ private:
     std::map<std::string, llvm::Function*> Destructors{};
     std::map<std::string, llvm::Type*> ArrayParameterTypes{};
     std::map<std::string, llvm::Type*> NoCopyParameterTypes{};
+    std::map<std::string, std::vector<uint8_t>> MutableNoCopyParameters{};
     std::map<std::string, std::pair<llvm::Value*, llvm::Type*>> CurrentFields{};
     std::map<std::string, std::string> DefinedTypes{};
     std::map<std::string, std::string> CurrentTypeSubstitution{};
