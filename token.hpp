@@ -65,6 +65,7 @@ const std::string KeywordList[] {
     "max",
     "ostream",
     "istream",
+    "switch",
     "contract_assert",
     "nil",
     "namespace",

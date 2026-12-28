@@ -72,9 +72,11 @@ llvm::Value* CodeGenerator::GenerateFor(ForNode* Node) {
     }
     Builder.CreateCondBr(ConditionValue, BodyBasicBlock, AfterBasicBlock);
     Builder.SetInsertPoint(BodyBasicBlock);
+    BreakTargets.push_back(AfterBasicBlock);
     PushScope();
     for (auto& STMT : Node->Body) Generate(STMT.get());
     PopScope();
+    BreakTargets.pop_back();
     if (!Builder.GetInsertBlock()->hasTerminator()) Builder.CreateBr(IncrementBasicBlock);
     Builder.SetInsertPoint(IncrementBasicBlock);
     Generate(Node->Increment.get());
@@ -103,11 +105,73 @@ llvm::Value* CodeGenerator::GenerateWhile(WhileNode* Node) {
     }
     Builder.CreateCondBr(ConditionValue, BodyBasicBlock, AfterBasicBlock);
     Builder.SetInsertPoint(BodyBasicBlock);
+    BreakTargets.push_back(AfterBasicBlock);
     PushScope();
     for (auto& STMT : Node->Body) Generate(STMT.get());
     PopScope();
+    BreakTargets.pop_back();
     if (!Builder.GetInsertBlock()->hasTerminator()) Builder.CreateBr(LoopBasicBlock);
     Builder.SetInsertPoint(AfterBasicBlock);
+    return nullptr;
+}
+
+llvm::Value* CodeGenerator::GenerateBreak(BreakNode* Node) {
+    if (BreakTargets.empty()) {
+        throw std::runtime_error("'break' statement cannot execute outside of a switch or loop");
+    }
+    Builder.CreateBr(BreakTargets.back());
+    return nullptr;
+}
+
+llvm::Value* CodeGenerator::GenerateSwitch(SwitchNode* Node) {
+    llvm::Function* TheFunction{Builder.GetInsertBlock()->getParent()};
+    llvm::Value* ConditionValue{Generate(Node->Expression.get())};
+    if (!ConditionValue->getType()->isIntegerTy()) {
+        throw std::runtime_error("switch condition must evaluate to an integer type");
+    }
+    auto* SwitchIntegerType{llvm::cast<llvm::IntegerType>(ConditionValue->getType())};
+    llvm::BasicBlock* EndBasicBlock{llvm::BasicBlock::Create(Context, "switch_end", TheFunction)};
+    llvm::BasicBlock* DefaultBasicBlock{EndBasicBlock};
+    std::vector<llvm::BasicBlock*> CaseBlocks{};
+    CaseBlocks.reserve(Node->Cases.size());
+    for (size_t I{0}; I < Node->Cases.size(); I++) {
+        bool IsDefault{Node->Cases[I].Value == nullptr};
+        llvm::BasicBlock* Block{llvm::BasicBlock::Create(Context, IsDefault ? "switch_default" : "switch_case", TheFunction)};
+        CaseBlocks.push_back(Block);
+        if (IsDefault) {
+            DefaultBasicBlock = Block;
+        }
+    }
+    llvm::SwitchInst* Switch{Builder.CreateSwitch(ConditionValue, DefaultBasicBlock, Node->Cases.size())};
+    for (size_t I{0}; I < Node->Cases.size(); I++) {
+        if (!Node->Cases[I].Value) continue;
+        llvm::Value* RawCaseValue{Generate(Node->Cases[I].Value.get())};
+        auto* ConstantCaseValue{llvm::dyn_cast<llvm::ConstantInt>(RawCaseValue)};
+        if (!ConstantCaseValue) {
+            throw std::runtime_error("case label must be a compile-time constant");
+        }
+        llvm::ConstantInt* MatchedConstant{llvm::ConstantInt::get(SwitchIntegerType, ConstantCaseValue->getZExtValue(), true)};
+        Switch->addCase(MatchedConstant, CaseBlocks[I]);
+    }
+    BreakTargets.push_back(EndBasicBlock);
+    for (size_t I{0}; I < Node->Cases.size(); I++) {
+        Builder.SetInsertPoint(CaseBlocks[I]);
+        if (Node->Cases[I].Scoped) PushScope();
+        for (auto& STMT : Node->Cases[I].Body) {
+            if (Builder.GetInsertBlock()->hasTerminator()) break;
+            Generate(STMT.get());
+        }
+        if (Node->Cases[I].Scoped) PopScope();
+        if (!Builder.GetInsertBlock()->hasTerminator()) {
+            if (!Node->Cases[I].Scoped && I + 1 < CaseBlocks.size()) {
+                Builder.CreateBr(CaseBlocks[I + 1]);
+            } else {
+                Builder.CreateBr(EndBasicBlock);
+            }
+        }
+    }
+    BreakTargets.pop_back();
+    Builder.SetInsertPoint(EndBasicBlock);
     return nullptr;
 }
 

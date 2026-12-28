@@ -224,12 +224,12 @@ public:
 
 int main(int argc, char** argv) {
 	if (argc < 2) {
-		std::cerr << "usage: jcc <source.jc> [-o output] [--emit-ir] [--runtime <path>] [--enable-contracts] [--import-stdfn] [--import-inline-ir] [--freestanding] [--module-path <dir>]\n";
+		std::cerr << "usage: jxcc <source.jc> [-o output] [--emit-ir] [--runtime <path>] [--enable-contracts] [--import-stdfn] [--import-inline-ir] [--freestanding] [--module-path <dir>]\n";
 		return 1;
 	}
 
 	if (std::string_view(argv[1]) == "--version") {
-		std::cout << "jc2y v0.5.3.2 alpha" << std::endl;
+		std::cout << "jc2y v0.5.3.3 alpha" << std::endl;
 		return 0;
 	}
 

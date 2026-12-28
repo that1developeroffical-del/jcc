@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(JCC2y LANGUAGES C CXX)
+project(JXCC2y LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,7 +12,7 @@ find_package(LLVM REQUIRED CONFIG)
 message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION}")
 set_source_files_properties(jinx_runtime.c PROPERTIES COMPILE_OPTIONS "-O3")
 
-add_executable(jcc
+add_executable(jxcc
     main.cpp
     parser.cpp
     code_generator.cpp
@@ -28,10 +28,10 @@ add_executable(jcc
     codegen/stdfn.cpp
     jinx_runtime.c
 )
-install(TARGETS jcc RUNTIME DESTINATION bin)
+install(TARGETS jxcc RUNTIME DESTINATION bin)
 
-target_include_directories(jcc PRIVATE ${LLVM_INCLUDE_DIRS})
-target_compile_definitions(jcc PRIVATE ${LLVM_DEFINITIONS})
+target_include_directories(jxcc PRIVATE ${LLVM_INCLUDE_DIRS})
+target_compile_definitions(jxcc PRIVATE ${LLVM_DEFINITIONS})
 
 separate_arguments(LLVM_SYSTEM_LIBS_LIST NATIVE_COMMAND "${LLVM_SYSTEM_LIBS}")
-target_link_libraries(jcc PRIVATE ${LLVM_AVAILABLE_LIBS} ${LLVM_SYSTEM_LIBS_LIST})
+target_link_libraries(jxcc PRIVATE ${LLVM_AVAILABLE_LIBS} ${LLVM_SYSTEM_LIBS_LIST})

@@ -48,6 +48,7 @@ private:
     std::map<std::string, std::string> NamespaceSymbols{};
     std::map<std::string, llvm::Function*> ThreadFunctions{};
     std::map<std::string, llvm::Value*> ThreadContexts{};
+    std::vector<llvm::BasicBlock*> BreakTargets{};
     std::string ActiveThreadName{};
     llvm::Value* ActiveThreadSelfPointer{nullptr};
     std::map<std::string, llvm::Value*> CapturedThreadVariables{};
@@ -127,6 +128,8 @@ public:
     llvm::Value* GenerateIf(IfNode* Node);
     llvm::Value* GenerateFor(ForNode* Node);
     llvm::Value* GenerateWhile(WhileNode* Node);
+    llvm::Value* GenerateBreak(BreakNode* Node);
+    llvm::Value* GenerateSwitch(SwitchNode* Node);
     llvm::Value* GenerateReturn(ReturnNode* Node);
     llvm::Value* GenerateReturnVal(ReturnValNode* Node);
     llvm::Value* GenerateFunction(FunctionNode* Node);

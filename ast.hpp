@@ -204,6 +204,22 @@ public:
     WhileNode(std::unique_ptr<ASTNode> SomeCondition, std::vector<std::unique_ptr<ASTNode>> SomeBody) : Condition(std::move(SomeCondition)), Body(std::move(SomeBody)) {}
 };
 
+class BreakNode : public ASTNode {};
+
+struct SwitchCase {
+    std::unique_ptr<ASTNode> Value{};
+    std::vector<std::unique_ptr<ASTNode>> Body{};
+    bool Scoped{};
+};
+
+class SwitchNode : public ASTNode {
+public:
+    std::unique_ptr<ASTNode> Expression{};
+    std::vector<SwitchCase> Cases{};
+
+    SwitchNode(std::unique_ptr<ASTNode> SomeExpression, std::vector<SwitchCase> SomeCases) : Expression(std::move(SomeExpression)), Cases(std::move(SomeCases)) {}
+};
+
 class ContractNode : public ASTNode {
 public:
     std::string Kind{};

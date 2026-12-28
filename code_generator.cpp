@@ -336,6 +336,8 @@ llvm::Value* CodeGenerator::Generate(ASTNode* Node) {
     if (auto* N{dynamic_cast<IfNode*>(Node)}) return GenerateIf(N);
     if (auto* N{dynamic_cast<ForNode*>(Node)}) return GenerateFor(N);
     if (auto* N{dynamic_cast<WhileNode*>(Node)}) return GenerateWhile(N);
+    if (auto* N{dynamic_cast<BreakNode*>(Node)}) return GenerateBreak(N);
+    if (auto* N{dynamic_cast<SwitchNode*>(Node)}) return GenerateSwitch(N);
     if (auto* N{dynamic_cast<ReturnNode*>(Node)}) return GenerateReturn(N);
     if (auto* N{dynamic_cast<ReturnValNode*>(Node)}) return GenerateReturnVal(N);
     if (auto* N{dynamic_cast<FunctionNode*>(Node)}) return GenerateFunction(N);

@@ -544,6 +544,61 @@ std::unique_ptr<ASTNode> Parser::ParseWhile() {
     return std::make_unique<WhileNode>(std::move(Condition), std::move(Body));
 }
 
+std::unique_ptr<ASTNode> Parser::ParseSwitch() {
+    Match(TokenType::Keyword);
+    Consume(TokenType::Curl, "(", "expected '(' after switch");
+    auto Expression{ParseExpression()};
+    Consume(TokenType::Curl, ")", "expected ')' after switch expression");
+    Consume(TokenType::Curl, "{", "expected '{' to begin switch body");
+
+    std::vector<SwitchCase> Cases{};
+    bool SawDefault{false};
+
+    while (CurrentToken.Type != TokenType::Curl || CurrentToken.Text != "}") {
+        if (CurrentToken.Type == TokenType::EndOfFile) {
+            throw std::runtime_error("unexpected end of file inside switch body");
+        }
+        std::unique_ptr<ASTNode> CaseValue{nullptr};
+        if (CurrentToken.Type == TokenType::Keyword && CurrentToken.Text == "case") {
+            Advance();
+            CaseValue = ParseExpression();
+            Consume(TokenType::Operator, ":", "expected ':' after case value");
+        } else if (CurrentToken.Type == TokenType::Keyword && CurrentToken.Text == "default") {
+            if (SawDefault) {
+                throw std::runtime_error("multiple 'default' labels in switch statement");
+            }
+            SawDefault = true;
+            Advance();
+            Consume(TokenType::Operator, ":", "expected ':' after default");
+        } else {
+            throw std::runtime_error("expected 'case' or 'default' inside switch statement body (got: " + CurrentToken.Text + ")");
+        }
+        std::vector<std::unique_ptr<ASTNode>> Body{};
+        bool Scoped{false};
+        if (CurrentToken.Type == TokenType::Curl && CurrentToken.Text == "{") {
+            Scoped = true;
+            Advance();
+            while (CurrentToken.Type != TokenType::Curl || CurrentToken.Text != "}") {
+                if (CurrentToken.Type == TokenType::EndOfFile) {
+                    throw std::runtime_error("unexpected end of file inside braced case block");
+                }
+                Body.push_back(ParseStatement(false));
+            }
+            Consume(TokenType::Curl, "}", "expected '}' to close branced case block");
+        } else {
+            while ((CurrentToken.Type != TokenType::Curl || CurrentToken.Text != "}") && !(CurrentToken.Type == TokenType::Keyword && (CurrentToken.Text == "case" || CurrentToken.Text == "default"))) {
+                if (CurrentToken.Type == TokenType::EndOfFile) {
+                    throw std::runtime_error("unexpected end of file inside braced case block");
+                }
+                Body.push_back(ParseStatement(false));
+            }
+        }
+        Cases.push_back({std::move(CaseValue), std::move(Body), Scoped});
+    }
+    Consume(TokenType::Curl, "}", "expected '}' to close switch body");
+    return std::make_unique<SwitchNode>(std::move(Expression), std::move(Cases));
+}
+
 std::unique_ptr<ContractNode> Parser::ParseContract(const std::string& Kind) {
     Consume(TokenType::Curl, "(", "expected '(' after contract kind");
     auto Condition{ParseExpression()};
@@ -719,6 +774,14 @@ std::unique_ptr<ASTNode> Parser::ParseStatement(bool Exported) {
     }
     if (CurrentToken.Type == TokenType::Keyword && CurrentToken.Text == "while") {
         return ParseWhile();
+    }
+    if (CurrentToken.Type == TokenType::Keyword && CurrentToken.Text == "break") {
+        Match(TokenType::Keyword);
+        Consume(TokenType::Punctuation, ";", "expected ';' after break");
+        return std::make_unique<BreakNode>();
+    }
+    if (CurrentToken.Type == TokenType::Keyword && CurrentToken.Text == "switch") {
+        return ParseSwitch();
     }
     if (CurrentToken.Type == TokenType::Keyword && CurrentToken.Text == "contract_assert") {
         Advance();

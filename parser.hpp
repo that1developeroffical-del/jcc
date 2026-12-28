@@ -59,6 +59,7 @@ public:
     std::unique_ptr<ASTNode> ParseIf();
     std::unique_ptr<ASTNode> ParseFor();
     std::unique_ptr<ASTNode> ParseWhile();
+    std::unique_ptr<ASTNode> ParseSwitch();
     std::unique_ptr<ContractNode> ParseContract(const std::string& Kind);
     std::unique_ptr<ASTNode> ParseFunction(bool Exported, std::vector<std::string> TypeParameters = {}, std::vector<std::pair<std::string, std::string>> ValueParameters = {});
     std::unique_ptr<ASTNode> ParseReturn();
